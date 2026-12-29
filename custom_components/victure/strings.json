@@ -1,0 +1,54 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Victure",
+        "description": "Sign in with your Victure account. This is done once, to learn your cameras; the password is not stored, and the video never leaves your network. The Victure app may ask you to sign in again.",
+        "data": {
+          "username": "Email",
+          "password": "Password",
+          "country_code": "Country code"
+        },
+        "data_description": {
+          "country_code": "The country code the account was created with, for example 33."
+        }
+      },
+      "reconfigure": {
+        "title": "Victure",
+        "description": "Sign in again to read the account's cameras afresh.",
+        "data": {
+          "username": "Email",
+          "password": "Password",
+          "country_code": "Country code"
+        },
+        "data_description": {
+          "country_code": "The country code the account was created with, for example 33."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Home Assistant could not read the account from the Victure cloud. The log has the reason.",
+      "invalid_auth": "Victure rejected that login. Check it before trying again: repeated failures lock the account.",
+      "no_devices": "The account has no cameras."
+    },
+    "abort": {
+      "already_configured": "That account is already set up.",
+      "reconfigure_successful": "The camera list was updated.",
+      "unique_id_mismatch": "That is a different Victure account. Add it as a new entry."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Stream",
+        "data": {
+          "h264": "Convert video to H.264",
+          "audio": "Sound"
+        },
+        "data_description": {
+          "h264": "The cameras send H.265, which many browsers cannot play. Turn this off to save processor time if yours can."
+        }
+      }
+    }
+  }
+}
