@@ -25,6 +25,8 @@ STOP_LIVE_VIDEO, STOP_LIVE_AUDIO = 0x11, 0x13
 # media `type` byte in the aa55 header. both streams are cleartext Annex-B / PCM.
 VIDEO_TYPE, AUDIO_TYPE = 0x05, 0x02    # HEVC(H.265), G.711 A-law 8kHz mono
 HEARTBEAT = 5.0
+PTZ_CONTROL = 0x14            # {0, direction, 0, 0}: runs until HALT. never answered
+HALT, DIRECTIONS = 100, {"up": 101, "down": 103, "left": 105, "right": 107}
 
 
 @dataclass
@@ -50,8 +52,8 @@ def log(*a) -> None:
 class Session:
     def __init__(self, cam: Found, secret: str, verbose: bool = False) -> None:
         self.cam, self.secret, self.verbose = cam, secret, verbose
-        # the cipher keys only *outgoing* commands; the camera decrypts them with
-        # md5(secret). media (video+audio) and command replies arrive in cleartext.
+        # the cipher keys only *outgoing* commands, and only for a camera that asks for
+        # it. media (video+audio) and command replies arrive in cleartext.
         self.cipher = apeman.Twofish(apeman.md5_key(secret))
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
@@ -160,8 +162,12 @@ class Session:
         return self.cam.uuid.encode().ljust(36, b"\0")
 
     def send(self, op: int, payload: bytes) -> int:
-        p = apeman.pad(payload)
-        enc = b"".join(self.cipher.encrypt(p[i:i + 16]) for i in range(0, len(p), 16))
+        # a camera that announces encflag 0 (the PC530) reads commands in cleartext.
+        # it runs an enciphered one too, but takes the ciphertext for the payload.
+        enc = payload
+        if self.cam.encflag:
+            p = apeman.pad(payload)
+            enc = b"".join(self.cipher.encrypt(p[i:i + 16]) for i in range(0, len(p), 16))
         seq, self.seq = self.seq, self.seq + 1
         self.net.send(struct.pack(">I", 20 + len(enc)) + MAGIC
                       + struct.pack("<BBH", 0x50, 0, op) + struct.pack(">I", seq) + enc)
@@ -176,6 +182,11 @@ class Session:
     def start_live(self) -> int:
         """ask for the combined A/V live stream (direct command, empty payload)."""
         return self.send(START_LIVE_AV, b"")
+
+    def turn(self, direction: str | None) -> int:
+        """start turning the camera, or stop it with None."""
+        code = HALT if direction is None else DIRECTIONS[direction]
+        return self.send(PTZ_CONTROL, struct.pack("<IIQ", 0, code, 0))
 
     def query(self, op: int, payload: bytes | None = None, timeout: float = 5.0) -> Response:
         seq = self.send(op, self._target() if payload is None else payload)

@@ -6,11 +6,24 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_AUDIO, CONF_CAMERAS, CONF_H264
+from .const import (
+    CONF_AUDIO,
+    CONF_CAMERAS,
+    CONF_H264,
+    CONF_PAN_STEP,
+    CONF_TILT_STEP,
+)
 from .proxy import Feed, async_serve
 
-PLATFORMS = [Platform.CAMERA]
-DEFAULTS = {CONF_H264: True, CONF_AUDIO: True}
+PLATFORMS = [Platform.BUTTON, Platform.CAMERA]
+# A step is how long the motor runs for one press, in seconds. On a PC530 these
+# are 5 to 7% of the picture; the tilt is the faster of the two.
+DEFAULTS = {
+    CONF_H264: True,
+    CONF_AUDIO: True,
+    CONF_PAN_STEP: 0.2,
+    CONF_TILT_STEP: 0.1,
+}
 
 type VictureConfigEntry = ConfigEntry[VictureAccount]
 

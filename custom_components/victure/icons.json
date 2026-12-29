@@ -1,0 +1,10 @@
+{
+  "entity": {
+    "button": {
+      "left": { "default": "mdi:arrow-left-bold" },
+      "right": { "default": "mdi:arrow-right-bold" },
+      "up": { "default": "mdi:arrow-up-bold" },
+      "down": { "default": "mdi:arrow-down-bold" }
+    }
+  }
+}

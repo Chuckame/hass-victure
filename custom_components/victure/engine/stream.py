@@ -16,7 +16,9 @@ import threading
 import time
 
 from . import lan
-from .session import Frame, Session
+from .session import DIRECTIONS, Frame, Session
+
+MAX_STEP = 1.0   # seconds. the motors cross half the picture in less
 
 
 def log(*a) -> None:
@@ -66,6 +68,48 @@ class _Feed(threading.Thread):
             os.close(self.fd)
 
 
+class _Mover:
+    """Turns the camera as stdin asks, in lines of `<direction> <seconds>`. The stop is
+    timed here, beside the camera's socket, so that nothing upstream can delay it."""
+
+    def __init__(self, sess: Session) -> None:
+        self.sess = sess
+        self.asked: queue.Queue[tuple[str, float]] = queue.Queue()
+        self.until: float | None = None
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        # unbuffered: a thread blocked in a buffered read makes python abort on exit
+        with open(0, "rb", buffering=0, closefd=False) as stdin:
+            for line in stdin:
+                try:
+                    direction, seconds = line.decode().split()
+                    step = min(max(float(seconds), 0.0), MAX_STEP)
+                except ValueError:
+                    continue
+                if direction in DIRECTIONS:
+                    self.asked.put((direction, step))
+
+    def service(self) -> float:
+        """Start or stop what is due; returns how long the caller may wait."""
+        now = time.monotonic()
+        if self.until is not None and now >= self.until:
+            self.halt()
+        if self.until is None:
+            try:
+                direction, step = self.asked.get_nowait()
+            except queue.Empty:
+                return 0.05
+            self.until = now + step      # first, so that halt() covers a failed send
+            self.sess.turn(direction)
+        return min(0.05, max(0.001, self.until - now))
+
+    def halt(self) -> None:
+        if self.until is not None:
+            self.until = None
+            self.sess.turn(None)
+
+
 def _ffmpeg(vfd: int, afd: int, audio: bool, fps: int, h264: bool) -> subprocess.Popen:
     # low-latency input: the stream always starts on a keyframe (VPS/SPS/PPS/IDR),
     # so ffmpeg can emit at once. probesize is a *max*, but on a low-bitrate pipe a
@@ -104,7 +148,8 @@ def _ffmpeg(vfd: int, afd: int, audio: bool, fps: int, h264: bool) -> subprocess
         cmd += maps + ["-c:v", "copy"]
     cmd += ["-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1",
             "-f", "mpegts", "pipe:1"]
-    return subprocess.Popen(cmd, pass_fds=pass_fds, stdout=sys.stdout.fileno())
+    return subprocess.Popen(cmd, pass_fds=pass_fds, stdin=subprocess.DEVNULL,
+                            stdout=sys.stdout.fileno())
 
 
 def run(uuid: str, secret: str, audio: bool = True, fps: int = 10,
@@ -135,10 +180,11 @@ def run(uuid: str, secret: str, audio: bool = True, fps: int = 10,
     signal.signal(signal.SIGINT, _sig)
 
     sess.start_live()
+    mover = _Mover(sess)
     got_key = False
     try:
         while not stop and ff.poll() is None:
-            for ev in sess.poll(0.05):
+            for ev in sess.poll(mover.service()):
                 if not isinstance(ev, Frame):
                     continue
                 if ev.video:
@@ -153,6 +199,7 @@ def run(uuid: str, secret: str, audio: bool = True, fps: int = 10,
         video_feed.finish()
         audio_feed.finish()
         try:
+            mover.halt()
             sess.close()
         except OSError:
             pass

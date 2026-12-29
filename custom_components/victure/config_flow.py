@@ -14,6 +14,8 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -25,6 +27,8 @@ from .const import (
     CONF_CAMERAS,
     CONF_COUNTRY_CODE,
     CONF_H264,
+    CONF_PAN_STEP,
+    CONF_TILT_STEP,
     DEFAULT_COUNTRY_CODE,
     DOMAIN,
 )
@@ -41,8 +45,17 @@ SCHEMA = vol.Schema(
         vol.Required(CONF_COUNTRY_CODE, default=DEFAULT_COUNTRY_CODE): str,
     }
 )
+# The engine stops the motor after a second whatever it is asked.
+STEP = NumberSelector(
+    NumberSelectorConfig(min=0.05, max=1, step=0.05, unit_of_measurement="s")
+)
 OPTIONS = vol.Schema(
-    {vol.Required(CONF_H264): bool, vol.Required(CONF_AUDIO): bool}
+    {
+        vol.Required(CONF_H264): bool,
+        vol.Required(CONF_AUDIO): bool,
+        vol.Required(CONF_PAN_STEP): STEP,
+        vol.Required(CONF_TILT_STEP): STEP,
+    }
 )
 
 

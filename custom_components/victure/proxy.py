@@ -20,6 +20,8 @@ from typing import Any
 from aiohttp import web
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from .const import CONF_AUDIO, CONF_H264, DOMAIN
@@ -57,17 +59,30 @@ async def _log(stderr: asyncio.StreamReader) -> str:
     return said
 
 
+async def _finish(process: asyncio.subprocess.Process, within: float) -> bool:
+    """Wait for the engine to be gone; False if it is not in time.
+
+    asyncio reports the end of a process only once its output has been read to
+    the end, so what is left of the stream has to be read and dropped.
+    """
+    try:
+        async with asyncio.timeout(within):
+            while await process.stdout.read(CHUNK):
+                pass
+            await process.wait()
+    except TimeoutError:
+        return False
+    return True
+
+
 async def _close(process: asyncio.subprocess.Process) -> None:
     """Ask the engine to hang up the call, and insist if it does not."""
     with contextlib.suppress(ProcessLookupError):
         process.terminate()
-    try:
-        async with asyncio.timeout(CLOSE_TIMEOUT):
-            await process.wait()
-    except TimeoutError:
+    if not await _finish(process, CLOSE_TIMEOUT):
         with contextlib.suppress(ProcessLookupError):
             process.kill()
-        await process.wait()
+        await _finish(process, CLOSE_TIMEOUT)
 
 
 def signal(device_id: str) -> str:
@@ -88,6 +103,14 @@ class Feed:
         self._hass = hass
         self._device_id = device_id
         self._name = device["name"] or device_id
+        # Every entity gives all of it: whichever is added first names the
+        # device, and a nameless one would take the account's email instead.
+        self.device_info = DeviceInfo(
+            identifiers={(DOMAIN, device_id)},
+            manufacturer="Victure",
+            model=device["model"],
+            name=device["name"] or device["model"] or "Victure",
+        )
         self._env = {
             "VICTURE_UUID": device_id,
             "VICTURE_SECRET": device["secret"],
@@ -96,6 +119,7 @@ class Feed:
         }
         self._readers: set[asyncio.Queue[bytes]] = set()
         self._task: asyncio.Task[None] | None = None
+        self._process: asyncio.subprocess.Process | None = None
         self.streaming = False
 
     def start(self) -> None:
@@ -110,6 +134,16 @@ class Feed:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
+
+    async def async_move(self, direction: str, seconds: float) -> None:
+        """Turn the camera for a moment, on the call that is running."""
+        if self._process is None or not self.streaming:
+            raise HomeAssistantError(f"{self._name} is not connected")
+        try:
+            self._process.stdin.write(f"{direction} {seconds}\n".encode())
+            await self._process.stdin.drain()
+        except ConnectionError as error:
+            raise HomeAssistantError(f"{self._name} is gone") from error
 
     @contextlib.asynccontextmanager
     async def reader(self):
@@ -157,12 +191,13 @@ class Feed:
             sys.executable,
             "-m",
             "engine",
-            stdin=asyncio.subprocess.DEVNULL,
+            stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=Path(__file__).parent,
             env=os.environ | self._env,
         )
+        self._process = process
         logger = asyncio.create_task(_log(process.stderr))
         carried = False
         held = b""
@@ -182,6 +217,7 @@ class Feed:
         except TimeoutError:
             _LOGGER.debug("%s: silent for %s s", self._name, SILENCE)
         finally:
+            self._process = None
             self._set_streaming(False)
             await _close(process)
             said = await logger

@@ -40,14 +40,34 @@
   "options": {
     "step": {
       "init": {
-        "title": "Stream",
+        "title": "Camera options",
         "data": {
           "h264": "Convert video to H.264",
-          "audio": "Sound"
+          "audio": "Sound",
+          "pan_step": "Left and right step",
+          "tilt_step": "Up and down step"
         },
         "data_description": {
-          "h264": "The cameras send H.265, which many browsers cannot play. Turn this off to save processor time if yours can."
+          "h264": "The cameras send H.265, which many browsers cannot play. Turn this off to save processor time if yours can.",
+          "pan_step": "How long the motor runs each time you press left or right.",
+          "tilt_step": "How long the motor runs each time you press up or down. This motor is faster, so keep it shorter."
         }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "left": {
+        "name": "Move left"
+      },
+      "right": {
+        "name": "Move right"
+      },
+      "up": {
+        "name": "Move up"
+      },
+      "down": {
+        "name": "Move down"
       }
     }
   }
